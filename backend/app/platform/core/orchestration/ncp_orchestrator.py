@@ -581,6 +581,7 @@ class NCPOrchestrator:
         version = 1
         if existing:
             version = max([p.plan_version or 1 for p in existing]) + 1
+            self.plan_repo.archive_superseded_plans(mnt_context.assessment_id)
 
         plan_payload = {
             "client_id": self.client_id,

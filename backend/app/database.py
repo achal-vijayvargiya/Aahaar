@@ -6,12 +6,22 @@ from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from app.config import settings
 
+def _connect_args(database_url: str) -> dict:
+    """Require SSL for hosted Postgres such as Neon."""
+    url = database_url.lower()
+    if "sslmode=" in url or "localhost" in url or "127.0.0.1" in url:
+        return {}
+    return {"sslmode": "require"}
+
+
 # Create database engine
 engine = create_engine(
     settings.DATABASE_URL,
     pool_pre_ping=True,
+    pool_recycle=240,  # Neon/pgbouncer drop idle SSL connections; recycle before that
     pool_size=10,
-    max_overflow=20
+    max_overflow=20,
+    connect_args=_connect_args(settings.DATABASE_URL),
 )
 
 # Create session factory
@@ -35,5 +45,7 @@ def get_db():
 
 def init_db():
     """Initialize database tables."""
+    from app.platform.data import models  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
 

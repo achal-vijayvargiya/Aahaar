@@ -213,7 +213,30 @@ def clean_platform_db(platform_db: Session) -> Generator[Session, None, None]:
 
 
 @pytest.fixture(scope="function")
-def platform_client(platform_db: Session) -> Generator[TestClient, None, None]:
+def platform_doctor(platform_db: Session):
+    """Create the default doctor used by authenticated platform API tests."""
+    from app.platform.data.repositories.platform_user_repository import PlatformUserRepository
+    from app.platform.utils.security import get_password_hash
+
+    repo = PlatformUserRepository(platform_db)
+    existing = repo.get_by_username("testdoctor")
+    if existing:
+        return existing
+    return repo.create(
+        {
+            "email": "testdoctor@example.com",
+            "username": "testdoctor",
+            "hashed_password": get_password_hash("testpass123"),
+            "full_name": "Test Doctor",
+            "role": "doctor",
+            "is_active": True,
+            "is_superuser": False,
+        }
+    )
+
+
+@pytest.fixture(scope="function")
+def platform_client(platform_db: Session, platform_doctor) -> Generator[TestClient, None, None]:
     """
     Create a FastAPI TestClient configured for platform endpoints.
     
@@ -239,6 +262,12 @@ def platform_client(platform_db: Session) -> Generator[TestClient, None, None]:
     
     # Create test client using isolated platform app
     with TestClient(platform_test_app) as test_client:
+        login_response = test_client.post(
+            "/api/v1/platform/auth/login",
+            data={"username": "testdoctor", "password": "testpass123"},
+        )
+        token = login_response.json()["access_token"]
+        test_client.headers.update({"Authorization": f"Bearer {token}"})
         yield test_client
     
     # Clean up
@@ -272,7 +301,7 @@ def minimal_client_data():
 
 
 @pytest.fixture
-def create_test_client(platform_db: Session):
+def create_test_client(platform_db: Session, platform_doctor):
     """
     Factory fixture to create test clients.
     
@@ -293,6 +322,7 @@ def create_test_client(platform_db: Session):
         client_data = {
             "name": "Test Client",
             "age": 30,
+            "doctor_id": platform_doctor.id,
             **kwargs
         }
         return repository.create(client_data)

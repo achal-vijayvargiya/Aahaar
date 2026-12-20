@@ -2,6 +2,7 @@
 Platform Assessments API Routes.
 Assessment and intake endpoints for the platform.
 """
+from copy import deepcopy
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 from uuid import UUID
@@ -29,13 +30,17 @@ from app.platform.engines.exchange_system_engine.exchange_system_engine import E
 from app.platform.engines.ayurveda_engine.ayurveda_engine import AyurvedaEngine
 from app.platform.engines.food_engine.food_engine import FoodEngine
 from app.platform.engines.recipe_engine.meal_allocation_engine import MealAllocationEngine
-from app.platform.engines.recipe_engine.recipe_generation_engine import RecipeGenerationEngine
+from app.platform.engines.recipe_engine.recipe_generation_engine import (
+    RecipeGenerationEngine,
+    revalidate_seven_day_plan,
+)
 from app.platform.data.repositories.platform_food_allocation_approval_repository import PlatformFoodAllocationApprovalRepository
 from app.platform.ai.extraction.blood_report_extraction import BloodReportExtractor
 from app.platform.api.auth.auth import get_current_active_user
+from app.platform.api.access import DoctorScopedRoute
 from app.platform.data.models.platform_user import PlatformUser
 
-router = APIRouter(prefix="/assessments", tags=["Platform Assessments"])
+router = APIRouter(prefix="/assessments", tags=["Platform Assessments"], route_class=DoctorScopedRoute)
 
 
 # ============================================================================
@@ -252,7 +257,10 @@ def transform_intake_to_assessment_snapshot(
     if client_context.get("bmi"):
         anthropometry["bmi"] = client_context["bmi"]
     if intake_data.get("waist_circumference"):
-        anthropometry["waist_circumference"] = intake_data["waist_circumference"]
+        from app.platform.utils.anthropometry import normalize_waist_cm
+        waist_cm, _converted = normalize_waist_cm(intake_data["waist_circumference"])
+        if waist_cm is not None:
+            anthropometry["waist_circumference"] = waist_cm
     if anthropometry:
         clinical_data["anthropometry"] = anthropometry
     
@@ -422,7 +430,9 @@ def transform_intake_to_assessment_snapshot(
     
     # Extract Ayurveda data
     # Support both new comprehensive assessment and old dosha_answers format
-    if intake_data.get("ayurveda_assessment"):
+    if intake_data.get("ayurveda_skipped"):
+        snapshot["ayurveda_data"] = {"skipped": True}
+    elif intake_data.get("ayurveda_assessment"):
         # New comprehensive assessment format
         ayurveda_assessment = intake_data["ayurveda_assessment"]
         if isinstance(ayurveda_assessment, dict) and ayurveda_assessment:
@@ -457,6 +467,23 @@ def transform_intake_to_assessment_snapshot(
                 snapshot["reproductive_context"] = reproductive_context
     
     return snapshot
+
+
+def snapshot_has_ayurveda_quiz(snapshot: Optional[Dict[str, Any]]) -> bool:
+    """Return True when the assessment snapshot contains usable Dosha Quiz answers."""
+    ayurveda_data = (snapshot or {}).get("ayurveda_data") or {}
+    if not isinstance(ayurveda_data, dict) or ayurveda_data.get("skipped"):
+        return False
+
+    assessment = ayurveda_data.get("ayurveda_assessment")
+    if isinstance(assessment, dict) and assessment:
+        return True
+
+    quiz = ayurveda_data.get("ayurveda_quiz") or {}
+    if isinstance(quiz, dict) and (quiz.get("dosha_answers") or quiz.get("dosha_scores")):
+        return True
+
+    return False
 
 
 # ============================================================================
@@ -1438,6 +1465,11 @@ async def process_ayurveda(
 
     # Build client profile from assessment snapshot
     snapshot = assessment.assessment_snapshot or {}
+    if not snapshot_has_ayurveda_quiz(snapshot):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Dosha Quiz data is not available for this assessment. Skip Ayurveda Advisory and continue with Food Intervention."
+        )
     client_context = snapshot.get("client_context", {})
     anthropometry = snapshot.get("clinical_data", {}).get("anthropometry", {})
     intake_data = snapshot.get("ayurveda_data") or snapshot.get("intake_data") or {}
@@ -2634,6 +2666,14 @@ async def process_recipe_generation(
             ayurveda_context=ayurveda_context,
             num_days=7
         )
+
+        # LLM generation can take minutes; the DB connection held by this session
+        # may have been closed by the server (e.g. Neon idle timeout). Release it
+        # so the next query checks out a fresh, pre-pinged connection.
+        try:
+            db.rollback()
+        except Exception:
+            pass
         
         # Merge with original meal allocation to preserve all data
         final_result = {
@@ -2676,6 +2716,8 @@ async def process_recipe_generation(
             "meal_plan": updated_meal_plan,
             "explanations": explanations
         })
+        assessment_repo = PlatformAssessmentRepository(db)
+        assessment_repo.update(recipe_request.assessment_id, {"assessment_status": "finalized"})
 
         seven_day_plan = recipe_context.meals_with_recipes or {}
         variety_metrics = seven_day_plan.get("variety_metrics", {})
@@ -3242,7 +3284,7 @@ async def get_recipe_generation(
     plan_record = max(plans, key=lambda p: p.plan_version or 1)
     
     # Check if recipe generation has been done (has seven_day_plan in meal_plan)
-    meal_plan = plan_record.meal_plan or {}
+    meal_plan = deepcopy(plan_record.meal_plan or {})
     seven_day_plan = meal_plan.get("seven_day_plan")
     
     if not seven_day_plan:
@@ -3250,6 +3292,12 @@ async def get_recipe_generation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"No recipe generation found for assessment {assessment_id}. Please process recipe generation first."
         )
+
+    seven_day_plan = meal_plan.get("seven_day_plan")
+    seven_day_plan, changed = revalidate_seven_day_plan(seven_day_plan)
+    if changed:
+        meal_plan["seven_day_plan"] = seven_day_plan
+        plan_repository.update(plan_record.id, {"meal_plan": meal_plan})
     
     variety_metrics = seven_day_plan.get("variety_metrics", {})
     
@@ -3316,6 +3364,8 @@ async def get_ncp_status(
     exchange_repository = PlatformExchangeAllocationRepository(db)
     has_exchange_allocation = exchange_repository.get_by_assessment_id(assessment_id) is not None
     has_ayurveda = ayurveda_repository.get_by_assessment_id(assessment_id) is not None
+    has_ayurveda_quiz = snapshot_has_ayurveda_quiz(assessment.assessment_snapshot or {})
+    ayurveda_skipped = (not has_ayurveda) and (not has_ayurveda_quiz)
     plans = plan_repository.get_by_assessment_id(assessment_id)
     has_plan = len(plans) > 0
     
@@ -3348,7 +3398,8 @@ async def get_ncp_status(
     elif has_ayurveda:
         current_step = "intervention"
     elif has_exchange_allocation:
-        current_step = "ayurveda"  # Ayurveda is optional, can skip to intervention
+        # Run Ayurveda only when Dosha Quiz answers exist; otherwise skip to intervention.
+        current_step = "ayurveda" if has_ayurveda_quiz else "intervention"
     elif has_meal_structure:
         current_step = "exchange_allocation"
     elif has_targets:
@@ -3375,7 +3426,9 @@ async def get_ncp_status(
             "food_allocation": has_food_allocation,
             "recipe_generation": has_recipe_generation
         },
-        "current_step": current_step
+        "current_step": current_step,
+        "ayurveda_available": has_ayurveda_quiz,
+        "ayurveda_skipped": ayurveda_skipped,
     }
 
 

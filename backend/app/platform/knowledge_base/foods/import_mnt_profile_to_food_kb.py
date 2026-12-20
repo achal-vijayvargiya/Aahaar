@@ -236,12 +236,8 @@ def check_mnt_constraint_compliance(
     # Check macro constraints
     for constraint_key, constraint_value in macro_constraints.items():
         if constraint_key == "carbohydrates_percent":
-            max_pct = constraint_value.get("max")
-            if max_pct is not None and calories_kcal and calories_kcal > 0:
-                carbs_g = safe_float(macros.get("carbs_g", 0))
-                carb_pct = (carbs_g * 4 / calories_kcal) * 100
-                if carb_pct > max_pct + 5:  # Allow 5% tolerance
-                    return False
+            # Daily carbohydrate targets belong on the meal plan, not on a per-100g food.
+            pass
         
         elif constraint_key == "fiber_g":
             min_g = constraint_value.get("min")

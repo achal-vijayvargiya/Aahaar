@@ -27,11 +27,11 @@ def extract_nutrition(nutrition: Optional[KBFoodNutritionBase]) -> Dict[str, Any
     
     return {
         "calories": float(nutrition.calories_kcal) if nutrition.calories_kcal else 0.0,
-        "carbs_g": float(macros.get("carbs_g", 0)) if macros else 0.0,
-        "protein_g": float(macros.get("protein_g", 0)) if macros else 0.0,
-        "fat_g": float(macros.get("fat_g", 0)) if macros else 0.0,
-        "fiber_g": float(macros.get("fiber_g", 0)) if macros else 0.0,
-        "sodium_mg": float(micros.get("sodium_mg", 0)) if micros else 0.0,
+        "carbs_g": float(macros.get("carbs_g") or 0) if macros else 0.0,
+        "protein_g": float(macros.get("protein_g") or 0) if macros else 0.0,
+        "fat_g": float(macros.get("fat_g") or 0) if macros else 0.0,
+        "fiber_g": float(macros.get("fiber_g") or 0) if macros else 0.0,
+        "sodium_mg": float(micros.get("sodium_mg") or 0) if micros else 0.0,
         "calorie_density_kcal_per_g": float(nutrition.calorie_density_kcal_per_g) if nutrition.calorie_density_kcal_per_g else 0.0,
         "protein_density_g_per_100kcal": float(nutrition.protein_density_g_per_100kcal) if nutrition.protein_density_g_per_100kcal else 0.0,
         "macros": macros,

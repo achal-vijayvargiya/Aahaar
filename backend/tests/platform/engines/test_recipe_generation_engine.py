@@ -15,7 +15,10 @@ import pytest
 from unittest.mock import MagicMock, patch, PropertyMock
 from uuid import uuid4
 
-from app.platform.engines.recipe_engine.recipe_generation_engine import RecipeGenerationEngine
+from app.platform.engines.recipe_engine.recipe_generation_engine import (
+    RecipeGenerationEngine,
+    revalidate_seven_day_plan,
+)
 from app.platform.core.context import MNTContext, AyurvedaContext
 
 
@@ -290,6 +293,23 @@ class TestValidateRecipe:
         result = self.engine._validate_recipe(recipe, self.allocated_foods)
         assert result["is_valid"] is False
 
+    def test_scientific_name_matches_common_recipe_name(self):
+        allocated = [{
+            "food_id": "barley",
+            "display_name": "Barley (Hordeum vulgare)",
+            "quantity_g": 80,
+        }]
+        recipe = {
+            "dish_name": "Barley Bowl",
+            "ingredients": ["Barley – 80 g", "Salt – to taste", "Oil – 5 ml"],
+            "cooking_steps": ["Cook"],
+            "approx_cooking_time_minutes": 20,
+            "serving_instructions": "Serve hot",
+        }
+        result = self.engine._validate_recipe(recipe, allocated)
+        assert result["is_valid"] is True
+        assert not any("added foods" in warning.lower() for warning in result["warnings"])
+
     def test_recipe_missing_ingredients_key_fails(self):
         recipe = {
             "dish_name": "No Ingredients Key",
@@ -383,3 +403,36 @@ class TestGenerateRecipesForMealPlan:
         result = self.engine.generate_recipes_for_meal_plan(meal_plan)
         assert result["summary"]["total_meals"] == 0
         assert result["summary"]["successful_recipes"] == 0
+
+
+def test_revalidate_clears_scientific_name_false_positive():
+    seven_day = {
+        "days": {
+            "day_1": {
+                "meals": {
+                    "lunch": {
+                        "allocated_foods": [
+                            {"display_name": "Barley (Hordeum vulgare)", "food_id": "A004"},
+                        ],
+                        "recipe": {
+                            "dish_name": "Barley Bowl",
+                            "ingredients": ["Barley – 80 g", "Salt – to taste"],
+                        },
+                        "validation": {
+                            "is_valid": False,
+                            "validation_failed": True,
+                            "warnings": ["Missing foods in recipe: barley (hordeum vulgare)"],
+                        },
+                    }
+                }
+            }
+        },
+        "summary": {"failed_recipes": 1, "successful_recipes": 0, "validation_failures": 1},
+    }
+    updated, changed = revalidate_seven_day_plan(seven_day)
+    lunch = updated["days"]["day_1"]["meals"]["lunch"]
+    assert changed is True
+    assert lunch["validation"]["is_valid"] is True
+    assert lunch["validation"]["validation_failed"] is False
+    assert updated["summary"]["failed_recipes"] == 0
+    assert updated["summary"]["successful_recipes"] == 1

@@ -1,4 +1,4 @@
-# Root-level .gitignore for BaseVeda Monorepo
+# Root-level .gitignore for AAHAAR Monorepo
 
 # Python (Backend)
 __pycache__/

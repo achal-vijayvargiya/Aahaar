@@ -13,8 +13,9 @@ from app.database import get_db
 from app.platform.data.repositories.platform_client_repository import PlatformClientRepository
 from app.platform.data.repositories.platform_diet_plan_repository import PlatformDietPlanRepository
 from app.platform.data.repositories.platform_monitoring_record_repository import PlatformMonitoringRecordRepository
+from app.platform.api.access import DoctorScopedRoute
 
-router = APIRouter(prefix="/monitoring", tags=["Platform Monitoring"])
+router = APIRouter(prefix="/monitoring", tags=["Platform Monitoring"], route_class=DoctorScopedRoute)
 
 
 ALLOWED_METRIC_TYPES = {"weight", "lab", "adherence", "symptom", "vitals"}

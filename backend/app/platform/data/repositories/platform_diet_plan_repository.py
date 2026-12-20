@@ -2,10 +2,14 @@
 Platform Diet Plan Repository.
 CRUD operations for platform diet plans.
 """
+from copy import deepcopy
 from typing import Optional, List
 from uuid import UUID
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from app.platform.data.models.platform_diet_plan import PlatformDietPlan
+
+_JSON_FIELDS = {"meal_plan", "explanations", "constraints_snapshot"}
 
 
 class PlatformDietPlanRepository:
@@ -69,6 +73,20 @@ class PlatformDietPlanRepository:
             PlatformDietPlan.client_id == client_id
         ).all()
     
+    def archive_superseded_plans(self, assessment_id: UUID, keep_plan_id: Optional[UUID] = None) -> int:
+        """Archive older plans for an assessment, keeping one current plan."""
+        plans = self.get_by_assessment_id(assessment_id)
+        archived = 0
+        for plan in plans:
+            if keep_plan_id is not None and plan.id == keep_plan_id:
+                continue
+            if plan.status != "archived":
+                plan.status = "archived"
+                archived += 1
+        if archived:
+            self.db.commit()
+        return archived
+
     def get_by_assessment_id(self, assessment_id: UUID) -> List[PlatformDietPlan]:
         """
         Get all diet plans for an assessment.
@@ -139,7 +157,11 @@ class PlatformDietPlanRepository:
         plan = self.get_by_id(plan_id)
         if plan:
             for key, value in plan_data.items():
-                setattr(plan, key, value)
+                if key in _JSON_FIELDS:
+                    setattr(plan, key, deepcopy(value) if value is not None else None)
+                    flag_modified(plan, key)
+                else:
+                    setattr(plan, key, value)
             self.db.commit()
             self.db.refresh(plan)
         return plan

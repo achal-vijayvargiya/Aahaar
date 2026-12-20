@@ -11,9 +11,12 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.platform.api.access import DoctorScopedRoute, require_owned_client
+from app.platform.api.auth.auth import get_current_active_user
+from app.platform.data.models.platform_user import PlatformUser
 from app.platform.data.repositories.platform_client_repository import PlatformClientRepository
 
-router = APIRouter(prefix="/clients", tags=["Platform Clients"])
+router = APIRouter(prefix="/clients", tags=["Platform Clients"], route_class=DoctorScopedRoute)
 
 
 # Request/Response Models
@@ -89,7 +92,8 @@ class ClientResponse(BaseModel):
 @router.post("/", response_model=ClientResponse, status_code=status.HTTP_201_CREATED)
 async def create_client(
     client_data: ClientCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: PlatformUser = Depends(get_current_active_user),
 ):
     """
     Create a new platform client.
@@ -106,7 +110,9 @@ async def create_client(
     """
     repository = PlatformClientRepository(db)
     try:
-        client = repository.create(client_data.model_dump())
+        payload = client_data.model_dump()
+        payload["doctor_id"] = current_user.id
+        client = repository.create(payload)
         return ClientResponse.model_validate(client)
     except Exception as e:
         raise HTTPException(
@@ -119,7 +125,8 @@ async def create_client(
 async def get_clients(
     skip: int = Query(0, ge=0, description="Number of records to skip"),
     limit: int = Query(100, ge=1, le=1000, description="Maximum number of records to return"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: PlatformUser = Depends(get_current_active_user),
 ):
     """
     Get list of platform clients with pagination.
@@ -133,14 +140,18 @@ async def get_clients(
         List of clients
     """
     repository = PlatformClientRepository(db)
-    clients = repository.get_all(skip=skip, limit=limit)
+    if current_user.is_superuser:
+        clients = repository.get_all(skip=skip, limit=limit)
+    else:
+        clients = repository.get_by_doctor_id(current_user.id, skip=skip, limit=limit)
     return [ClientResponse.model_validate(client) for client in clients]
 
 
 @router.get("/{client_id}", response_model=ClientResponse)
 async def get_client(
     client_id: UUID,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: PlatformUser = Depends(get_current_active_user),
 ):
     """
     Get platform client by ID.
@@ -155,13 +166,7 @@ async def get_client(
     Raises:
         HTTPException: If client not found
     """
-    repository = PlatformClientRepository(db)
-    client = repository.get_by_id(client_id)
-    if client is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Client with id {client_id} not found"
-        )
+    client = require_owned_client(db, current_user, client_id)
     return ClientResponse.model_validate(client)
 
 
@@ -169,7 +174,8 @@ async def get_client(
 async def update_client(
     client_id: UUID,
     client_data: ClientUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: PlatformUser = Depends(get_current_active_user),
 ):
     """
     Update platform client.
@@ -185,6 +191,7 @@ async def update_client(
     Raises:
         HTTPException: If client not found or update fails
     """
+    require_owned_client(db, current_user, client_id)
     repository = PlatformClientRepository(db)
     update_dict = client_data.model_dump(exclude_unset=True)
     
@@ -207,7 +214,8 @@ async def update_client(
 @router.delete("/{client_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_client(
     client_id: UUID,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: PlatformUser = Depends(get_current_active_user),
 ):
     """
     Delete platform client.
@@ -219,6 +227,7 @@ async def delete_client(
     Raises:
         HTTPException: If client not found
     """
+    require_owned_client(db, current_user, client_id)
     repository = PlatformClientRepository(db)
     deleted = repository.delete(client_id)
     if not deleted:

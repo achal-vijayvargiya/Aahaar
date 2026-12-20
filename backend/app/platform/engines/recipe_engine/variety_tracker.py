@@ -33,6 +33,8 @@ class VarietyTracker:
         # Track meal combinations per day - for Rule B
         # {meal_name: {day: frozenset(food_ids)}}
         self.meal_combinations: Dict[str, Dict[int, frozenset]] = {}
+        # Foods already used in the same meal on earlier days
+        self.meal_foods: Dict[str, Set[str]] = {}
     
     def can_use_food(self, food_id: str, meal_name: str, day: int) -> Tuple[bool, str]:
         """
@@ -130,6 +132,11 @@ class VarietyTracker:
         
         combination = frozenset(food_ids)
         self.meal_combinations[meal_name][day] = combination
+        self.meal_foods.setdefault(meal_name, set()).update(food_ids)
+
+    def get_foods_used_in_meal(self, meal_name: str) -> Set[str]:
+        """Foods already used in this meal on earlier days."""
+        return set(self.meal_foods.get(meal_name, set()))
     
     def get_foods_used_today(self, day: int) -> Set[str]:
         """
@@ -173,3 +180,4 @@ class VarietyTracker:
         """
         self.daily_foods = {}
         self.meal_combinations = {}
+        self.meal_foods = {}

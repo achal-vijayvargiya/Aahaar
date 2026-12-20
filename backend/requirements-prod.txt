@@ -1,0 +1,32 @@
+# Production API dependencies for Render.
+# Heavy local/KB tooling packages (torch, faiss, langchain, streamlit) are omitted
+# so the free Render instance can build and boot.
+
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+python-multipart==0.0.6
+httpx>=0.24.1,<0.28.0
+
+sqlalchemy==2.0.25
+psycopg2-binary==2.9.9
+alembic==1.13.1
+
+pydantic==2.5.3
+pydantic-settings==2.1.0
+
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.1.2
+
+python-dotenv==1.0.0
+python-json-logger==2.0.7
+email-validator==2.1.0
+
+openai>=1.12.0
+requests==2.32.5
+python-dateutil==2.8.2
+
+pytesseract==0.3.10
+Pillow==10.2.0
+PyMuPDF==1.23.26
+reportlab>=4.0.0

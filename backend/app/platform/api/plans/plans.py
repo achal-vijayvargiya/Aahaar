@@ -2,9 +2,11 @@
 Platform Plans API Routes.
 Diet plan generation and retrieval endpoints.
 """
+from copy import deepcopy
 from typing import Optional, Dict, Any, List
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from sqlalchemy.orm import Session
@@ -20,8 +22,14 @@ from app.platform.core.orchestration.ncp_orchestrator import NCPOrchestrator
 from app.platform.core.context import InterventionContext, MNTContext, TargetContext, AyurvedaContext
 from app.platform.core.agentic import run_weekly_plan
 from app.platform.data.repositories.platform_program_repository import PlatformProgramRepository
+from app.platform.engines.recipe_engine.recipe_generation_engine import (
+    collect_recipe_failures,
+    revalidate_seven_day_plan,
+)
+from app.platform.reporting.plan_pdf import build_plan_pdf
+from app.platform.api.access import DoctorScopedRoute
 
-router = APIRouter(prefix="/plans", tags=["Platform Plans"])
+router = APIRouter(prefix="/plans", tags=["Platform Plans"], route_class=DoctorScopedRoute)
 
 
 # Request/Response Models (Placeholders)
@@ -360,6 +368,84 @@ async def generate_intervention_only(
     )
 
 
+def _plan_response(plan) -> PlanResponse:
+    meal_plan = plan.meal_plan or {}
+    seven_day = meal_plan.get("seven_day_plan")
+    if isinstance(seven_day, dict):
+        updated, changed = revalidate_seven_day_plan(seven_day)
+        if changed:
+            meal_plan = {**meal_plan, "seven_day_plan": updated}
+            plan.meal_plan = meal_plan
+    return PlanResponse(
+        id=plan.id,
+        client_id=plan.client_id,
+        assessment_id=plan.assessment_id,
+        plan_version=plan.plan_version,
+        program_id=getattr(plan, "program_id", None),
+        week_index=getattr(plan, "week_index", None),
+        status=plan.status,
+        meal_plan=plan.meal_plan,
+        explanations=plan.explanations,
+        constraints_snapshot=plan.constraints_snapshot,
+        created_at=str(plan.created_at),
+    )
+
+
+@router.get("/{plan_id}/export")
+async def export_plan(
+    plan_id: UUID,
+    format: str = Query("pdf"),
+    allow_partial: bool = Query(False),
+    db: Session = Depends(get_db),
+):
+    """Export a stored seven_day_plan as a client-shareable PDF."""
+    if format != "pdf":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only format=pdf is supported")
+
+    plan_repo = PlatformDietPlanRepository(db)
+    plan = plan_repo.get_by_id(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan not found")
+
+    meal_plan = deepcopy(plan.meal_plan or {})
+    seven_day = meal_plan.get("seven_day_plan")
+    if not isinstance(seven_day, dict) or not seven_day.get("days"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="This plan has no seven_day_plan to export",
+        )
+
+    seven_day, changed = revalidate_seven_day_plan(seven_day)
+    if changed:
+        meal_plan["seven_day_plan"] = seven_day
+        plan_repo.update(plan_id, {"meal_plan": meal_plan})
+
+    failures = collect_recipe_failures(seven_day)
+    if failures and not allow_partial:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "Some meals have missing or failed recipes",
+                "failures": failures,
+            },
+        )
+
+    client = PlatformClientRepository(db).get_by_id(plan.client_id)
+    pdf_bytes = build_plan_pdf(
+        client_name=getattr(client, "name", None) or "Client",
+        plan_version=plan.plan_version,
+        created_at=str(plan.created_at),
+        seven_day_plan=seven_day,
+        allow_partial=allow_partial,
+    )
+    filename = f"diet-plan-v{plan.plan_version or 1}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/{plan_id}", response_model=PlanResponse)
 async def get_plan(
     plan_id: UUID,
@@ -384,19 +470,14 @@ async def get_plan(
     plan = plan_repo.get_by_id(plan_id)
     if plan is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan not found")
-    return PlanResponse(
-        id=plan.id,
-        client_id=plan.client_id,
-        assessment_id=plan.assessment_id,
-        plan_version=plan.plan_version,
-        program_id=getattr(plan, "program_id", None),
-        week_index=getattr(plan, "week_index", None),
-        status=plan.status,
-        meal_plan=plan.meal_plan,
-        explanations=plan.explanations,
-        constraints_snapshot=plan.constraints_snapshot,
-        created_at=str(plan.created_at),
-    )
+    meal_plan = deepcopy(plan.meal_plan or {})
+    seven_day = meal_plan.get("seven_day_plan")
+    if isinstance(seven_day, dict):
+        updated, changed = revalidate_seven_day_plan(seven_day)
+        if changed:
+            meal_plan["seven_day_plan"] = updated
+            plan = plan_repo.update(plan_id, {"meal_plan": meal_plan})
+    return _plan_response(plan)
 
 
 @router.get("/client/{client_id}", response_model=List[PlanResponse])
@@ -423,6 +504,13 @@ async def get_client_plans(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found")
 
     plan_repo = PlatformDietPlanRepository(db)
+    plans = plan_repo.get_by_client_id(client_id)
+    by_assessment: Dict[Any, List[Any]] = {}
+    for plan in plans:
+        by_assessment.setdefault(plan.assessment_id, []).append(plan)
+    for assessment_plans in by_assessment.values():
+        latest = max(assessment_plans, key=lambda item: item.plan_version or 1)
+        plan_repo.archive_superseded_plans(latest.assessment_id, keep_plan_id=latest.id)
     plans = plan_repo.get_by_client_id(client_id)
     if status_filter:
         plans = [p for p in plans if p.status == status_filter]

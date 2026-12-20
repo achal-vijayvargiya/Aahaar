@@ -89,6 +89,16 @@ class PlatformClientRepository:
             List of PlatformClient instances
         """
         return self.db.query(PlatformClient).offset(skip).limit(limit).all()
+
+    def get_by_doctor_id(self, doctor_id: UUID, skip: int = 0, limit: int = 100) -> List[PlatformClient]:
+        """Get clients created by one doctor."""
+        return (
+            self.db.query(PlatformClient)
+            .filter(PlatformClient.doctor_id == doctor_id)
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
     
     def update(self, client_id: UUID, client_data: dict) -> Optional[PlatformClient]:
         """

@@ -189,7 +189,17 @@ class FoodEngine:
             
             # Check if any exclusion tag matches
             if food_exclusions_normalized and food_exclusion_tags:
-                if any(tag in food_exclusions_normalized for tag in food_exclusion_tags):
+                matching_tags = [tag for tag in food_exclusion_tags if tag in food_exclusions_normalized]
+                if matching_tags:
+                    hard_exclusion_tags = {
+                        "refined_sugar",
+                        "sugar_sweetened_beverages",
+                        "trans_fats",
+                        "processed_meats",
+                    }
+                    if any(tag in hard_exclusion_tags for tag in matching_tags):
+                        should_exclude = True
+                        exclusion_reason = "hard_food_exclusion_tag"
                     # Smart check: Only exclude if food is NOT medically safe for user's conditions
                     # If medical_tags show food is safe for user's condition, allow it despite exclusion tag
                     is_medically_safe = False
@@ -233,21 +243,13 @@ class FoodEngine:
                 
                 # If compatibility records exist, check them
                 if compatibilities:
-                    # Check each compatibility record
-                    # If ANY record is not "safe", exclude the food
+                    # Only true contraindications are hard exclusions.
+                    # Caution and avoid stay selectable and are ranked lower later.
                     for compat in compatibilities:
                         compatibility_level = compat.compatibility.lower() if compat.compatibility else ""
-                        
-                        # Exclude contraindicated foods (hard exclusion)
                         if compatibility_level == 'contraindicated':
                             should_exclude = True
                             exclusion_reason = f"condition_contraindicated_{compat.condition_id}"
-                            break
-                        
-                        # Only allow "safe" compatibility (exclude "avoid", "caution", etc.)
-                        if compatibility_level != 'safe':
-                            should_exclude = True
-                            exclusion_reason = f"condition_not_safe_{compat.condition_id}_{compatibility_level}"
                             break
                 # If no compatibility records exist for any condition, assume safe (default allow)
             
@@ -271,8 +273,8 @@ class FoodEngine:
                 macros = food.nutrition.macros or {}
                 micros = food.nutrition.micros or {}
                 calories = float(food.nutrition.calories_kcal) if food.nutrition.calories_kcal else 0.0
-                carbs_g = float(macros.get("carbs_g", 0)) if macros else 0.0
-                sodium_mg = float(micros.get("sodium_mg", 0)) if micros else 0.0
+                carbs_g = float(macros.get("carbs_g") or 0) if macros else 0.0
+                sodium_mg = float(micros.get("sodium_mg") or 0) if micros else 0.0
                 
                 # 4a. Extreme sodium check (>5x daily max per 100g - unsafe even with minimal portions)
                 sodium_constraint = micro_constraints.get("sodium_mg") or {}
@@ -318,10 +320,10 @@ class FoodEngine:
                     food_dict["nutrition"] = {
                         "calories": float(food.nutrition.calories_kcal) if food.nutrition.calories_kcal else None,
                         "macros": {
-                            "protein_g": float(macros.get("protein_g", 0)) if macros else 0.0,
-                            "carbs_g": float(macros.get("carbs_g", 0)) if macros else 0.0,
-                            "fat_g": float(macros.get("fat_g", 0)) if macros else 0.0,
-                            "fiber_g": float(macros.get("fiber_g", 0)) if macros else 0.0,
+                            "protein_g": float(macros.get("protein_g") or 0) if macros else 0.0,
+                            "carbs_g": float(macros.get("carbs_g") or 0) if macros else 0.0,
+                            "fat_g": float(macros.get("fat_g") or 0) if macros else 0.0,
+                            "fiber_g": float(macros.get("fiber_g") or 0) if macros else 0.0,
                         },
                         "micros": micros,
                         "calorie_density_kcal_per_g": float(food.nutrition.calorie_density_kcal_per_g) if food.nutrition.calorie_density_kcal_per_g else None,
@@ -581,6 +583,17 @@ class FoodEngine:
                             )
                         )
                 
+                # Rank caution/avoid foods after safe foods, then keep the top list.
+                compatibility_rank = {"safe": 0, "caution": 1, "avoid": 2, "contraindicated": 3}
+
+                def _compatibility_penalty(food: dict) -> int:
+                    levels = food.get("compatibility_levels") or {}
+                    if not levels:
+                        return 0
+                    return max(compatibility_rank.get(str(level).lower(), 1) for level in levels.values())
+
+                foods = sorted(foods, key=_compatibility_penalty)
+
                 # Step 4: Limit to max 15 foods per category (top ranked)
                 # If less than 15, return all
                 if len(foods) > self.MAX_FOODS_PER_CATEGORY:

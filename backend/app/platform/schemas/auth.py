@@ -19,3 +19,11 @@ class LoginRequest(BaseModel):
     username: str
     password: str
 
+
+class DoctorRegisterRequest(BaseModel):
+    """Public doctor registration payload."""
+    full_name: str
+    username: str
+    email: str
+    password: str
+

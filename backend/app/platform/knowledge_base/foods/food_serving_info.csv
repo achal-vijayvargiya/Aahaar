@@ -1,0 +1,61 @@
+food_id,food_name,serving_size_g,serving_unit,category,household_measure,match_score
+B023,Rice bean,30.0,g,PULSES,,matched
+B024,Soyabean,23.0,g,PULSES,,matched
+B024,Soyabean Granules,30.0,g,PULSES,,matched
+H006,Coconut Dry,15.0,g,NUTS_AND_OIL_SEEDS,,matched
+H007,Coconut Fresh,23.0,g,NUTS_AND_OIL_SEEDS,,matched
+H021,Walnuts,15.0,g,NUTS_AND_OIL_SEEDS,,matched
+H008,Garden Cress Seeds,22.0,g,NUTS_AND_OIL_SEEDS,,matched
+L003,Paneer CM,40.0,g,MILK,,matched
+L003,Paneer BM,35.0,g,MILK,,matched
+L004,Khoa CM,24.0,g,MILK,,matched
+L004,Khoa BM,24.0,g,MILK,,matched
+E005,Apricot,16.0,pieces,FRUITS,3 pcs,matched
+E013,Black Currant,16.0,pieces,FRUITS,17 pcs,matched
+E060,Sapota (Chickoo),51.0,small,FRUITS,1 small/2 pcs,matched
+E043,Mango,67.0,cup,FRUITS,1/3 cup,matched
+E001,Apple,85.0,small,FRUITS,1 small,matched
+E051,Pear,96.0,pieces,FRUITS,1/2 pc,matched
+E047,Orange,104.0,medium,FRUITS,1 med/8 pcs,matched
+E053,Pineapple,109.0,pieces,FRUITS,4 pcs,matched
+E049,Papaya,156.0,cup,FRUITS,1 cup,matched
+E056,MuskMelon,294.0,cup,FRUITS,2 cups,matched
+E065,Watermelon,313.0,pieces,FRUITS,10 pcs,matched
+P004,Fish (Fleshy),95.0,g,NONVEG,,matched
+P004,Fish (Dried),35.0,g,NONVEG,,matched
+P017,Hilsa,35.0,g,NONVEG,,matched
+P058,Prawn,112.0,g,NONVEG,,matched
+P053,Goat (Liver),85.0,g,NONVEG,,matched
+,Quaker Oats,35.0,g,CEREALS,,UNMATCHED
+,Wibs Brown Bread,41.0,g,CEREALS,,UNMATCHED
+,Wibs White Bread,41.0,g,CEREALS,,UNMATCHED
+,Green Peas,107.0,g,PULSES,,UNMATCHED
+,"(Mustard, Sunflower, Pumpkin, Flax, Chia seeds)",17.0,g,NUTS_AND_OIL_SEEDS,,UNMATCHED
+,Oil,5.0,tsp,FATS,5/1tsp,UNMATCHED
+,Amul Butter,5.0,tsp,FATS,5/1tsp,UNMATCHED
+,Nutralite Table Spread,5.0,tsp,FATS,5/1tsp,UNMATCHED
+,Sugar,5.0,tsp,SUGARS,5/1tsp,UNMATCHED
+,Honey,5.0,tsp,SUGARS,5/1tsp,UNMATCHED
+,Skim Milk,345.0,g,MILK,,UNMATCHED
+,Nestle Slim Milk,300.0,g,MILK,,UNMATCHED
+,Cow Milk,150.0,g,MILK,,UNMATCHED
+,Buffalo Milk,85.0,g,MILK,,UNMATCHED
+,Britannia Toned Milk,170.0,g,MILK,,UNMATCHED
+,Buttermilk,667.0,g,MILK,,UNMATCHED
+,Soya Milk,130.0,g,MILK,,UNMATCHED
+,Curd CM,167.0,g,MILK,,UNMATCHED
+,Amul Cheese Slice (1),20.0,g,MILK,,UNMATCHED
+,Cheese Cube (1),25.0,g,MILK,,UNMATCHED
+,Dates (Dried),16.0,pieces,FRUITS,2 pcs,UNMATCHED
+,Raisins,16.0,pieces,FRUITS,34 pcs,UNMATCHED
+,Elaichi Banana,43.0,small,FRUITS,1 small,UNMATCHED
+,Sitaphal,48.0,medium,FRUITS,1 med,UNMATCHED
+,Sweet Lime,116.0,medium,FRUITS,1 med /5 pcs,UNMATCHED
+,Chicken(Fowl),90.0,g,NONVEG,,UNMATCHED
+,Egg (Whole),50.0,g,NONVEG,,UNMATCHED
+,Egg (White),33.0,g,NONVEG,,UNMATCHED
+,Egg (Yolk),17.0,g,NONVEG,,UNMATCHED
+,Crab Small,60.0,g,NONVEG,,UNMATCHED
+,Lobster,111.0,g,NONVEG,,UNMATCHED
+,Goat Meat (Lean),85.0,g,NONVEG,,UNMATCHED
+,Pork Muscle,90.0,g,NONVEG,,UNMATCHED

@@ -242,18 +242,27 @@ def test_simple_food_engine_with_condition_compatibility(platform_db: Session):
     for category, foods in result.items():
         for food in foods:
             exclusion_stats["total_foods_checked"] += 1
-            
-            # Check food exclusions
+
+            # Hard exclusion tags must never appear. Other exclusion tags may remain
+            # when the medical-safety override allows the food for this condition.
             food_tags = {tag.lower() for tag in food.get("food_exclusion_tags", [])}
-            assert not (food_tags & exclusion_set), \
-                f"Food {food['food_id']} in {category} has exclusion tag matching exclusions"
-            
-            # Check condition compatibility - should only have "safe" or no records
+            hard_exclusion_tags = {"refined_sugar", "sugar_sweetened_beverages", "trans_fats", "processed_meats"}
+            assert not (food_tags & hard_exclusion_tags & exclusion_set), \
+                f"Food {food['food_id']} in {category} has a hard exclusion tag"
+            medical_tags = (food.get("mnt_profile") or {}).get("medical_tags") or {}
+            medically_safe = any(
+                medical_tags.get(key) for key in ("diabetic_safe", "hypertension_safe", "prediabetic_safe")
+            )
+            if food_tags & exclusion_set:
+                assert medically_safe, \
+                    f"Food {food['food_id']} in {category} has exclusion tag matching exclusions"
+
+            # Contraindicated foods stay excluded; caution and avoid may be ranked lower.
             if food.get("compatibility_checked") and food.get("compatibility_levels"):
                 for condition_id, compatibility in food["compatibility_levels"].items():
-                    assert compatibility.lower() == "safe", \
-                        f"Food {food['food_id']} in {category} has compatibility '{compatibility}' for {condition_id}, but only 'safe' should be included"
-            
+                    assert compatibility.lower() != "contraindicated", \
+                        f"Food {food['food_id']} in {category} is contraindicated for {condition_id}"
+
             # Check MNT contraindications - should not have user's conditions in contraindications
             if food.get("mnt_profile_info"):
                 contraindications = food["mnt_profile_info"].get("contraindications", [])

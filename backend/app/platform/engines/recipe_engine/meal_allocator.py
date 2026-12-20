@@ -100,7 +100,7 @@ class MealAllocator:
             
             # Select food(s) from ranked list
             selected_food = self._select_food(
-                category_foods=category_foods,
+                category_foods=self._foods_for_meal(category_foods, exchange_category, meal_name),
                 exchange_category=exchange_category,
                 exchange_count=exchange_count,
                 foods_used_today=foods_used_today,
@@ -132,6 +132,8 @@ class MealAllocator:
                 )
             
             quantity_g = serving_size_per_exchange * exchange_count
+            if exchange_category == "nuts_seeds":
+                quantity_g = min(quantity_g, 30.0)
             
             # Calculate nutrition for allocated quantity
             nutrition_per_100g = selected_food.get("nutrition", {})
@@ -230,31 +232,56 @@ class MealAllocator:
         Returns:
             Selected food dictionary, or None if no suitable food found
         """
-        # Iterate through ranked foods (best first)
+        previously_used = set()
+        if self.variety_tracker:
+            previously_used = self.variety_tracker.get_foods_used_in_meal(meal_name)
+
+        eligible = []
         for food in category_foods:
             food_id = food.get("food_id")
             if not food_id:
                 continue
-            
-            # Rule A: Check if food was already used today
-            if food_id in foods_used_today:
+            if food_id in foods_used_today or food_id in foods_used_in_meal:
                 continue
-            
-            # Check variety tracker if available
             if self.variety_tracker:
-                can_use, reason = self.variety_tracker.can_use_food(
+                can_use, _reason = self.variety_tracker.can_use_food(
                     food_id=food_id,
                     meal_name=meal_name,
                     day=day
                 )
                 if not can_use:
                     continue
-            
-            # Food is available and passes variety checks
-            return food
-        
-        # No suitable food found
-        return None
+            eligible.append(food)
+
+        if not eligible:
+            return None
+
+        unused_in_meal = [food for food in eligible if food.get("food_id") not in previously_used]
+        pool = unused_in_meal or eligible
+        # Rotate the starting point by day so consecutive days do not reuse the same top food.
+        return pool[(max(day, 1) - 1) % len(pool)]
+
+    def _foods_for_meal(
+        self,
+        category_foods: List[Dict[str, Any]],
+        exchange_category: str,
+        meal_name: str,
+    ) -> List[Dict[str, Any]]:
+        """Drop foods that make a poor main dish for this meal."""
+        meal = (meal_name or "").lower()
+        filtered = []
+        for food in category_foods:
+            name = str(food.get("display_name") or food.get("food_id") or "").lower()
+            if "seed" in name and exchange_category.startswith("vegetable"):
+                continue
+            if meal in {"lunch", "dinner"} and exchange_category == "nuts_seeds" and "seed" in name:
+                # Keep nuts/seeds available, but prefer them in snacks when alternatives exist.
+                filtered.append(food)
+                continue
+            filtered.append(food)
+        if meal in {"lunch", "dinner"} and exchange_category.startswith("vegetable"):
+            return filtered or category_foods
+        return filtered or category_foods
     
     def _calculate_portion_nutrition(
         self,

@@ -8,8 +8,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
-from app.config import settings, BACKEND_CORS_ORIGINS
+from app.config import (
+    BACKEND_CORS_ORIGINS,
+    _PLACEHOLDER_OPENROUTER_KEYS,
+    settings,
+    validate_production_settings,
+)
 from app.database import init_db
+from app.platform.scripts.ensure_auth_schema import ensure_auth_schema
 from app.utils.logger import logger
 
 # Platform routers (NCP-aligned architecture)
@@ -32,13 +38,18 @@ async def lifespan(app: FastAPI):
     - Shutdown: Log shutdown information
     """
     # Startup
+    validate_production_settings()
     logger.info("Starting DrAssistent API...")
     logger.info(f"Environment: {settings.ENVIRONMENT}")
     logger.info(f"API Version: 1.0.0")
     logger.info(f"Debug Mode: {settings.DEBUG}")
+    logger.info(f"CORS origins: {BACKEND_CORS_ORIGINS}")
+    if settings.OPENROUTER_API_KEY in _PLACEHOLDER_OPENROUTER_KEYS:
+        logger.warning("OPENROUTER_API_KEY is not configured; AI extraction and recipe generation will fail")
     
-    # Initialize database tables
+    # Initialize database tables and doctor-isolation columns
     init_db()
+    ensure_auth_schema()
     logger.info("Database initialized")
     
     # Log router registration

@@ -1134,7 +1134,9 @@ class TestProcessAyurveda:
                     "activity_level": "moderately_active"
                 },
                 "ayurveda_data": {
-                    "symptoms": ["acidity"]
+                    "ayurveda_assessment": {
+                        "1.1_body_structure": "A"
+                    }
                 }
             },
             "assessment_status": status
@@ -1204,6 +1206,40 @@ class TestProcessAyurveda:
             json={"assessment_id": "not-a-uuid"}
         )
         assert response.status_code == 422
+
+    def test_process_ayurveda_without_quiz_is_rejected(self, platform_client: TestClient, create_test_client, platform_db: Session):
+        """Quiz-less assessments should not invent a dosha result."""
+        client = create_test_client(name="Skipped Ayurveda Client")
+        assessment = self._create_assessment_with_snapshot(
+            platform_db,
+            client,
+            snapshot={"ayurveda_data": {"skipped": True}},
+        )
+        self._create_mnt_constraint(platform_db, assessment.id)
+
+        response = platform_client.post(
+            "/api/v1/platform/assessments/ayurveda",
+            json={"assessment_id": str(assessment.id)}
+        )
+
+        assert response.status_code == 400
+        assert "Dosha Quiz" in response.json()["detail"]
+
+
+def test_skipped_ayurveda_intake_is_marked_on_snapshot():
+    from app.platform.api.assessments.assessments import (
+        snapshot_has_ayurveda_quiz,
+        transform_intake_to_assessment_snapshot,
+    )
+
+    skipped = transform_intake_to_assessment_snapshot({"ayurveda_skipped": True})
+    assert skipped["ayurveda_data"]["skipped"] is True
+    assert snapshot_has_ayurveda_quiz(skipped) is False
+
+    answered = transform_intake_to_assessment_snapshot({
+        "ayurveda_assessment": {"1.1_body_structure": "A"}
+    })
+    assert snapshot_has_ayurveda_quiz(answered) is True
 
 
 

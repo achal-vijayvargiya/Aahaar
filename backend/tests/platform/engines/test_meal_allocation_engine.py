@@ -221,6 +221,20 @@ class TestMealAllocationEngine:
         )
         assert result["start_date"].startswith("2025-01-15")
 
+    def test_breakfast_foods_rotate_across_days(self):
+        result = self.engine.allocate_meal_plan(
+            exchange_context=self.exchange_ctx,
+            meal_structure=self.meal_structure,
+            food_engine_output=self.food_output,
+            num_days=3,
+        )
+        breakfast_cereals = []
+        for day_num in range(1, 4):
+            foods = result["days"][f"day_{day_num}"]["meals"]["breakfast"]["allocated_foods"]
+            cereal = next(food["food_id"] for food in foods if food["exchange_category"] == "cereal")
+            breakfast_cereals.append(cereal)
+        assert len(set(breakfast_cereals)) > 1
+
     def test_single_day_plan(self):
         result = self.engine.allocate_meal_plan(
             exchange_context=self.exchange_ctx,

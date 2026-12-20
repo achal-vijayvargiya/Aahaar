@@ -298,26 +298,28 @@ def import_mnt_rules(db):
     imported = 0
     updated = 0
     
-    for rule_id, rule_data in MNT_RULES.items():
+    # MNT_RULES is a function (rules are loaded from knowledge_base/mnt_rules/mnt_rules_kb_complete.json)
+    rules = MNT_RULES() if callable(MNT_RULES) else MNT_RULES
+    for rule_id, rule_data in rules.items():
         existing = repo.get_by_rule_id(rule_id)
         
         mnt_rule_data = {
             "rule_id": rule_data["rule_id"],
             "applies_to_diagnoses": rule_data["applies_to_diagnoses"],
             "priority_level": rule_data["priority_level"],
-            "priority_label": rule_data["priority"],
+            "priority_label": rule_data.get("priority_label") or rule_data.get("priority"),
             "macro_constraints": rule_data.get("macro_constraints", {}),
             "micro_constraints": rule_data.get("micro_constraints", {}),
             "food_exclusions": rule_data.get("food_exclusions", []),
             "food_inclusions": rule_data.get("food_inclusions", []),
             "meal_distribution": rule_data.get("meal_distribution", {}),
-            "override_allowed": False,
-            "conflict_resolution": "higher_priority_wins",
-            "evidence_level": "B",  # Default, should be updated
-            "source": "Clinical Guidelines",
-            "source_reference": "MNT Guidelines",
-            "version": "1.0",
-            "status": "active"
+            "override_allowed": rule_data.get("override_allowed", False),
+            "conflict_resolution": rule_data.get("conflict_resolution", "higher_priority_wins"),
+            "evidence_level": rule_data.get("evidence_level", "B"),
+            "source": rule_data.get("source", "Clinical Guidelines"),
+            "source_reference": rule_data.get("source_reference", "MNT Guidelines"),
+            "version": rule_data.get("version", "1.0"),
+            "status": rule_data.get("status", "active"),
         }
         
         if existing:

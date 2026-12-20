@@ -1,0 +1,25 @@
+code,Food Name,,PROTCNT,FATCE,FIBTG,CHOAVLDF,ENERC,Exchange
+A001,"Amaranth seed, black (Amaranthus cruentus)",1,14.59,5.74,7.02,59.98,1490,CEREALS AND MILLETS
+A002,"Amaranth seed, pale brown (Amaranthus cruentus)",6,13.27±0.34,5.56±0.33,7.47±0.09,61.46±0.60,1489±10,CEREALS AND MILLETS
+A003,Bajra (Pennisetum typhoideum),6,10.96±0.26,5.43±0.64,11.49±0.62,61.78±0.85,1456±18,CEREALS AND MILLETS
+A004,Barley (Hordeum vulgare),6,10.94±0.51,1.30±0.20,15.64±0.64,61.29±0.77,1321±19,CEREALS AND MILLETS
+A005,Jowar (Sorghum vulgare),6,9.97±0.43,1.73±0.31,10.22±0.49,67.68±1.03,1398±13,CEREALS AND MILLETS
+A006,"Maize, dry (Zea mays)",6,8.80±0.49,3.77±0.48,12.24±0.93,64.77±1.58,1398±25,CEREALS AND MILLETS
+A007,"Maize, tender, local (Zea mays)",6,3.57±0.42,1.40±0.30,3.67±0.26,22.69±0.94,502±7,CEREALS AND MILLETS
+A008,"Maize, tender, sweet (Zea mays)",4,4.16±0.41,1.35±0.07,3.30±0.51,16.42±0.89,405±14,CEREALS AND MILLETS
+A009,Quinoa (Chenopodium quinoa),1,13.11,5.50,14.66,53.65,1374,CEREALS AND MILLETS
+A010,Ragi (Eleusine coracana),5,7.16±0.63,1.92±0.14,11.18±1.14,66.82±0.73,1342±10,CEREALS AND MILLETS
+A011,Rice flakes (Oryza sativa ),6,7.44±0.35,1.14±0.11,3.46±0.32,76.75±0.96,1480±16,CEREALS AND MILLETS
+A012,Rice puffed (Oryza sativa ),6,7.47±0.15,1.62±0.13,2.56±0.33,77.68±0.54,1514±4,CEREALS AND MILLETS
+A013,"Rice, raw, brown (Oryza sativa )",6,9.16±0.75,1.24±0.08,4.43±0.54,74.80±0.85,1480±10,CEREALS AND MILLETS
+A014,"Rice, parboiled, milled (Oryza sativa )",6,7.81±0.63,0.55±0.08,3.74±0.36,77.16±0.76,1471±8,CEREALS AND MILLETS
+A015,"Rice, raw, milled (Oryza sativa )",6,7.94±0.58,0.52±0.05,2.81±0.42,78.24±1.07,1491±15,CEREALS AND MILLETS
+A016,Samai (Panicum miliare),6,10.13±0.45,3.89±0.35,7.72±0.92,65.55±1.29,1449±19,CEREALS AND MILLETS
+A017,Varagu (Paspalum scrobiculatum),5,8.92±1.09,2.55±0.13,6.39±0.60,66.19±1.19,1388±10,CEREALS AND MILLETS
+A018,"Wheat flour, refined (Triticum aestivum)",6,10.36±0.29,0.76±0.07,2.76±0.29,74.27±0.92,1472±16,CEREALS AND MILLETS
+A019,"Wheat flour, atta (Triticum aestivum)",6,10.57±0.37,1.53±0.12,11.36±0.29,64.17±0.32,1340±7,CEREALS AND MILLETS
+A020,"Wheat, whole (Triticum aestivum)",6,10.59±0.60,1.47±0.05,11.23±0.77,64.72±1.74,1347±23,CEREALS AND MILLETS
+A021,"Wheat, bulgur (Triticum aestivum)",6,10.84±0.75,1.45±0.02,8.81±0.45,69.06±0.74,1430±6,CEREALS AND MILLETS
+A022,"Wheat, semolina (Triticum aestivum)",6,11.38±0.37,0.74±0.10,9.72±0.74,68.43±0.99,1396±18,CEREALS AND MILLETS
+A023,"Wheat, vermicelli (Triticum aestivum)",6,9.70±0.52,0.45±0.03,9.28±0.69,70.39±0.61,1392±8,CEREALS AND MILLETS
+A024,"Wheat, vermicelli, roasted (Triticum aestivum)",6,10.37±0.70,0.49±0.05,9.55±0.40,71.42±0.71,1423±13,CEREALS AND MILLETS

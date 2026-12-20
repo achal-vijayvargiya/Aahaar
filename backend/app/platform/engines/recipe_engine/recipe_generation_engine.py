@@ -9,6 +9,8 @@ It only generates recipe names, cooking steps, and serving instructions.
 """
 import json
 import os
+import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Any, Optional, Tuple
 from pathlib import Path
 
@@ -16,6 +18,155 @@ from openai import OpenAI
 from app.config import settings
 from app.utils.logger import logger
 from app.platform.core.context import MNTContext, AyurvedaContext
+
+SEASONING_NAMES = {
+    "salt", "oil", "ghee", "water", "cumin", "cumin seeds", "jeera", "ginger",
+    "turmeric", "haldi", "chilli", "chili", "pepper", "garlic", "coriander",
+    "mustard", "mustard seeds", "hing", "asafoetida", "lemon", "curry leaves",
+    "garam masala", "kasuri methi",
+}
+
+
+def _norm_food_name(name: str) -> str:
+    name = re.sub(r"\([^)]*\)", " ", name.lower())
+    name = re.sub(r"[^a-z0-9]+", " ", name)
+    return " ".join(name.split())
+
+
+def _is_seasoning(name: str) -> bool:
+    normalized = _norm_food_name(name)
+    return normalized in SEASONING_NAMES or any(
+        normalized == seasoning or normalized.startswith(seasoning + " ")
+        for seasoning in SEASONING_NAMES
+    )
+
+
+def validate_recipe_against_foods(recipe: Optional[Dict[str, Any]], allocated_foods: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Validate a recipe against allocated foods, ignoring scientific-name suffixes and seasonings."""
+    warnings: List[str] = []
+    if not recipe:
+        return {"is_valid": False, "warnings": ["Recipe is None or empty"]}
+
+    recipe_ingredients = recipe.get("ingredients", [])
+    if not recipe_ingredients:
+        return {"is_valid": False, "warnings": ["Recipe has no ingredients list"]}
+
+    allocated_food_names = set()
+    for food in allocated_foods:
+        display_name = food.get("display_name", food.get("food_id", "")).lower().strip()
+        if display_name:
+            allocated_food_names.add(display_name)
+
+    recipe_food_names = set()
+    for ingredient in recipe_ingredients:
+        if not isinstance(ingredient, str):
+            continue
+        ingredient_lower = ingredient.lower().strip()
+        for separator in ["–", "-", ":", "—"]:
+            if separator in ingredient_lower:
+                recipe_food_names.add(ingredient_lower.split(separator)[0].strip())
+                break
+        else:
+            recipe_food_names.add(ingredient_lower)
+
+    norm_recipe_names = {_norm_food_name(n) for n in recipe_food_names if n}
+    norm_recipe_names.discard("")
+    recipe_blob = " ".join(_norm_food_name(i) for i in recipe_ingredients if isinstance(i, str))
+
+    def _is_present(allocated_name: str) -> bool:
+        allocated = _norm_food_name(allocated_name)
+        if not allocated:
+            return True
+        if allocated in norm_recipe_names or allocated in recipe_blob:
+            return True
+        return any(recipe_name and (recipe_name in allocated or allocated in recipe_name) for recipe_name in norm_recipe_names)
+
+    missing_foods = {name for name in allocated_food_names if not _is_present(name)}
+    if missing_foods:
+        warnings.append(f"Missing foods in recipe: {', '.join(sorted(missing_foods))}")
+
+    suspicious_additions = []
+    for recipe_name in recipe_food_names:
+        if _is_seasoning(recipe_name):
+            continue
+        matched = False
+        recipe_norm = _norm_food_name(recipe_name)
+        for allocated_name in allocated_food_names:
+            allocated_norm = _norm_food_name(allocated_name)
+            if recipe_norm and allocated_norm and (allocated_norm in recipe_norm or recipe_norm in allocated_norm):
+                matched = True
+                break
+        if not matched:
+            suspicious_additions.append(recipe_name)
+
+    if suspicious_additions:
+        warnings.append(f"Potentially added foods (not in input): {', '.join(sorted(suspicious_additions))}")
+
+    return {"is_valid": len(missing_foods) == 0, "warnings": warnings}
+
+
+def revalidate_seven_day_plan(seven_day_plan: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+    """Re-run recipe validation on a stored seven_day_plan. Returns (plan, changed)."""
+    if not isinstance(seven_day_plan, dict):
+        return seven_day_plan, False
+    changed = False
+    days = seven_day_plan.get("days") or {}
+    successful = 0
+    failed = 0
+    validation_failures = 0
+    total = 0
+    for day_data in days.values():
+        meals = (day_data or {}).get("meals") or {}
+        for meal in meals.values():
+            total += 1
+            recipe = meal.get("recipe")
+            allocated = meal.get("allocated_foods") or []
+            result = validate_recipe_against_foods(recipe, allocated)
+            previous = meal.get("validation") or {}
+            updated = {
+                "is_valid": bool(recipe) and result["is_valid"],
+                "warnings": result["warnings"],
+                "validation_failed": bool(recipe) and not result["is_valid"],
+            }
+            if previous != updated:
+                meal["validation"] = updated
+                changed = True
+            if updated["is_valid"]:
+                successful += 1
+            else:
+                failed += 1
+                if updated["validation_failed"]:
+                    validation_failures += 1
+    summary = seven_day_plan.get("summary") or {}
+    new_summary = {
+        **summary,
+        "total_meals": total,
+        "successful_recipes": successful,
+        "failed_recipes": failed,
+        "validation_failures": validation_failures,
+    }
+    if summary != new_summary:
+        seven_day_plan["summary"] = new_summary
+        changed = True
+    return seven_day_plan, changed
+
+
+def collect_recipe_failures(seven_day_plan: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    failures = []
+    days = (seven_day_plan or {}).get("days") or {}
+    for day_key, day_data in days.items():
+        meals = (day_data or {}).get("meals") or {}
+        for meal_name, meal in meals.items():
+            recipe = (meal or {}).get("recipe")
+            validation = (meal or {}).get("validation") or {}
+            if not recipe or validation.get("is_valid") is False or validation.get("validation_failed"):
+                failures.append({
+                    "day": day_key,
+                    "meal": meal_name,
+                    "dish_name": (recipe or {}).get("dish_name"),
+                    "warnings": validation.get("warnings") or ["Recipe missing"],
+                })
+    return failures
 
 
 class RecipeGenerationEngine:
@@ -152,49 +303,57 @@ class RecipeGenerationEngine:
         ayurveda_summary = self._generate_ayurveda_summary(ayurveda_context)
         oil_limit = self._extract_oil_limit(mnt_context)
         
-        # Process each day
+        jobs = []
+        for day_key in sorted(days.keys()):
+            day_data = days[day_key]
+            meals = day_data.get("meals", {})
+            for meal_name, meal_data in meals.items():
+                jobs.append((day_key, day_data, meal_name, meal_data))
+
+        max_workers = max(1, int(getattr(settings, "RECIPE_MAX_WORKERS", 4) or 4))
+        results_by_key = {}
+        if jobs:
+            with ThreadPoolExecutor(max_workers=min(max_workers, len(jobs))) as executor:
+                future_map = {
+                    executor.submit(
+                        self.generate_recipe_for_meal,
+                        meal_name,
+                        meal_data,
+                        day_data.get("day_name", ""),
+                        mnt_summary,
+                        ayurveda_summary,
+                        oil_limit,
+                    ): (day_key, meal_name)
+                    for day_key, day_data, meal_name, meal_data in jobs
+                }
+                for future in as_completed(future_map):
+                    day_key, meal_name = future_map[future]
+                    results_by_key[(day_key, meal_name)] = future.result()
+
         processed_days = {}
         total_meals = 0
         successful_recipes = 0
         failed_recipes = 0
         validation_failures = 0
-        
+
         for day_key in sorted(days.keys()):
             day_data = days[day_key]
-            day_num = day_data.get("day_number", 0)
-            day_name = day_data.get("day_name", "")
-            date = day_data.get("date", "")
-            meals = day_data.get("meals", {})
-            
             processed_meals = {}
-            
-            for meal_name, meal_data in meals.items():
+            for meal_name in (day_data.get("meals") or {}):
+                recipe_result = results_by_key[(day_key, meal_name)]
                 total_meals += 1
-                
-                # Generate recipe for this meal
-                recipe_result = self.generate_recipe_for_meal(
-                    meal_name=meal_name,
-                    meal_data=meal_data,
-                    day_name=day_name,
-                    mnt_summary=mnt_summary,
-                    ayurveda_summary=ayurveda_summary,
-                    oil_limit=oil_limit
-                )
-                
                 if recipe_result["validation"]["is_valid"]:
                     successful_recipes += 1
                 else:
                     failed_recipes += 1
                     if recipe_result["validation"].get("validation_failed", False):
                         validation_failures += 1
-                
                 processed_meals[meal_name] = recipe_result
-            
             processed_days[day_key] = {
-                "day_number": day_num,
-                "date": date,
-                "day_name": day_name,
-                "meals": processed_meals
+                "day_number": day_data.get("day_number", 0),
+                "date": day_data.get("date", ""),
+                "day_name": day_data.get("day_name", ""),
+                "meals": processed_meals,
             }
         
         # Preserve variety_metrics and nutrition_summary from Phase 1 (meal allocation)
@@ -320,7 +479,10 @@ class RecipeGenerationEngine:
                     allocated_foods=allocated_foods
                 )
                 
-                if not validation_result["is_valid"]:
+                if validation_result["is_valid"]:
+                    validation_failed = False
+                    warnings = []
+                else:
                     warnings.extend([
                         f"Retry validation failed: {w}" 
                         for w in validation_result["warnings"]
@@ -541,89 +703,7 @@ class RecipeGenerationEngine:
                 "warnings": List[str]
             }
         """
-        warnings = []
-        
-        if not recipe:
-            return {
-                "is_valid": False,
-                "warnings": ["Recipe is None or empty"]
-            }
-        
-        # Extract ingredients from recipe
-        recipe_ingredients = recipe.get("ingredients", [])
-        if not recipe_ingredients:
-            return {
-                "is_valid": False,
-                "warnings": ["Recipe has no ingredients list"]
-            }
-        
-        # Build set of allocated food names (normalized)
-        allocated_food_names = set()
-        allocated_food_map = {}  # name -> food dict
-        
-        for food in allocated_foods:
-            display_name = food.get("display_name", food.get("food_id", "")).lower().strip()
-            allocated_food_names.add(display_name)
-            allocated_food_map[display_name] = food
-        
-        # Check each recipe ingredient
-        recipe_food_names = set()
-        for ingredient in recipe_ingredients:
-            if not isinstance(ingredient, str):
-                continue
-            
-            # Extract food name from ingredient string
-            # Template format: "Food name – <exact quantity as provided>"
-            # Handles both em dash (–) and regular dash (-)
-            ingredient_lower = ingredient.lower().strip()
-            
-            # Try to extract food name (before dash/colon)
-            # Template uses em dash (U+2013) but LLM might use regular dash
-            for separator in ["–", "-", ":", "—", "–"]:  # em dash, hyphen, colon, em dash variant
-                if separator in ingredient_lower:
-                    food_name = ingredient_lower.split(separator)[0].strip()
-                    recipe_food_names.add(food_name)
-                    break
-            else:
-                # No separator found, use whole string (might be just food name)
-                recipe_food_names.add(ingredient_lower)
-        
-        # Check for missing foods
-        missing_foods = allocated_food_names - recipe_food_names
-        if missing_foods:
-            warnings.append(
-                f"Missing foods in recipe: {', '.join(sorted(missing_foods))}"
-            )
-        
-        # Check for added foods (loose check - some variation allowed)
-        # This is a warning, not an error, as LLM might use synonyms
-        suspicious_additions = []
-        for recipe_name in recipe_food_names:
-            # Check if it matches any allocated food (fuzzy)
-            matched = False
-            for allocated_name in allocated_food_names:
-                # Simple substring match (allows for "wheat flour" vs "wheat")
-                if allocated_name in recipe_name or recipe_name in allocated_name:
-                    matched = True
-                    break
-            
-            if not matched:
-                suspicious_additions.append(recipe_name)
-        
-        if suspicious_additions:
-            warnings.append(
-                f"Potentially added foods (not in input): {', '.join(sorted(suspicious_additions))}"
-            )
-        
-        # Check quantities (loose validation - just ensure they're mentioned)
-        # Exact quantity matching is difficult due to formatting variations
-        
-        is_valid = len(missing_foods) == 0
-        
-        return {
-            "is_valid": is_valid,
-            "warnings": warnings
-        }
+        return validate_recipe_against_foods(recipe, allocated_foods)
     
     def _generate_mnt_summary(self, mnt_context: Optional[MNTContext]) -> str:
         """

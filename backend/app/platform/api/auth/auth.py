@@ -8,9 +8,9 @@ from app.database import get_db
 from app.config import settings
 from app.platform.data.models.platform_user import PlatformUser
 from app.platform.data.repositories.platform_user_repository import PlatformUserRepository
-from app.platform.schemas.auth import Token
+from app.platform.schemas.auth import Token, DoctorRegisterRequest
 from app.platform.schemas.user import User
-from app.platform.utils.security import verify_password, create_access_token, verify_token
+from app.platform.utils.security import verify_password, create_access_token, verify_token, get_password_hash
 
 router = APIRouter(prefix="/auth", tags=["Platform Auth"])
 
@@ -111,6 +111,47 @@ async def login(
         data={"sub": user.username, "user_id": str(user.id)}
     )
     
+    return {"access_token": access_token, "token_type": "bearer"}
+
+
+@router.post("/register", response_model=Token, status_code=201)
+async def register_doctor(
+    payload: DoctorRegisterRequest,
+    db: Session = Depends(get_db)
+):
+    """Create a doctor account and return an access token."""
+    full_name = payload.full_name.strip()
+    username = payload.username.strip()
+    email = payload.email.strip().lower()
+    password = payload.password
+
+    if not full_name or not username or not email:
+        raise HTTPException(status_code=400, detail="Full name, username, and email are required")
+    if len(username) < 3:
+        raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Enter a valid email address")
+    if len(password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+
+    user_repo = PlatformUserRepository(db)
+    if user_repo.get_by_username(username):
+        raise HTTPException(status_code=409, detail="Username is already taken")
+    if user_repo.get_by_email(email):
+        raise HTTPException(status_code=409, detail="Email is already registered")
+
+    user = user_repo.create(
+        {
+            "email": email,
+            "username": username,
+            "hashed_password": get_password_hash(password),
+            "full_name": full_name,
+            "role": "doctor",
+            "is_active": True,
+            "is_superuser": False,
+        }
+    )
+    access_token = create_access_token(data={"sub": user.username, "user_id": str(user.id)})
     return {"access_token": access_token, "token_type": "bearer"}
 
 
