@@ -3432,6 +3432,10 @@ async def get_ncp_status(
     }
 
 
+# Cap uploads for Render free-tier memory / request timeouts (10 MB).
+_BLOOD_REPORT_MAX_BYTES = 10 * 1024 * 1024
+
+
 @router.post("/extract-blood-report", status_code=status.HTTP_200_OK)
 async def extract_blood_report(
     file: UploadFile = File(...),
@@ -3439,15 +3443,16 @@ async def extract_blood_report(
     current_user: PlatformUser = Depends(get_current_active_user),
 ):
     """
-    Extract blood report values from uploaded document using OCR and LLM.
-    
-    Requires authentication (OCR/LLM is costly).
-    
+    Extract blood report values from uploaded PDF or image via LLM / vision.
+
+    Digital PDFs use text extraction; scanned PDFs and images use OpenRouter
+    vision (no system Tesseract required). Requires authentication.
+
     Args:
         file: Uploaded file (PDF or image)
         db: Database session
         current_user: Authenticated platform user
-        
+
     Returns:
         Dictionary with extracted blood report values:
         - report_date: Date of the report (YYYY-MM-DD or null)
@@ -3459,57 +3464,63 @@ async def extract_blood_report(
         - vitamin_d, vitamin_b12: Vitamin levels
         - tsh: Thyroid function
         - ferritin: Iron storage
-        
+
     Raises:
         HTTPException:
             - 401 if unauthenticated
-            - 400 for invalid file type or extraction errors
-            - 500 for processing errors
+            - 400 for invalid file type, empty/oversized file, or extraction errors
+            - 500 for unexpected processing errors
     """
-    # Validate file type
-    allowed_extensions = ['.pdf', '.png', '.jpg', '.jpeg', '.tiff', '.bmp']
+    allowed_extensions = [".pdf", ".png", ".jpg", ".jpeg", ".tiff", ".bmp"]
     file_extension = None
     for ext in allowed_extensions:
         if file.filename and file.filename.lower().endswith(ext):
             file_extension = ext
             break
-    
+
     if not file_extension:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported file type. Allowed types: {', '.join(allowed_extensions)}"
+            detail=f"Unsupported file type. Allowed types: {', '.join(allowed_extensions)}",
         )
-    
+
     try:
-        # Read file content
         file_content = await file.read()
-        
+
         if len(file_content) == 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Uploaded file is empty"
+                detail="Uploaded file is empty",
             )
-        
-        # Initialize extractor
+
+        if len(file_content) > _BLOOD_REPORT_MAX_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Uploaded file is too large. Maximum size is "
+                    f"{_BLOOD_REPORT_MAX_BYTES // (1024 * 1024)} MB."
+                ),
+            )
+
         extractor = BloodReportExtractor()
-        
-        # Process file and extract values
         extracted_values = extractor.process_file(file_content, file_extension)
-        
+
         return {
             "success": True,
             "blood_report": extracted_values,
-            "message": "Blood report values extracted successfully"
+            "message": "Blood report values extracted successfully",
         }
-        
+
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
+            detail=str(e),
         )
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to extract blood report: {str(e)}"
+            detail=f"Failed to extract blood report: {str(e)}",
         )
 
