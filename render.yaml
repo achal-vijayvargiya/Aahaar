@@ -34,3 +34,5 @@ services:
         value: anthropic/claude-3.5-sonnet
       - key: DIET_PLAN_TEMPERATURE
         value: "0.7"
+      - key: BLOOD_REPORT_MODEL
+        value: openai/gpt-4o-mini
